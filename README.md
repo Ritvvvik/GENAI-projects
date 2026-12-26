@@ -1,406 +1,124 @@
-# Codeforces Contest Solver - AI-Powered Solution Generator
+# Codeforces Contest Solver
 
-## 🎯 Project Overview
+An experimental Python contest-problem solver built to compare a sequential,
+multi-agent workflow against a one-agent code-generation baseline. It uses
+PydanticAI for model calls, subprocess-based test execution, and Gradio for an
+optional local UI.
 
-An intelligent system that **automatically solves Codeforces competitive programming problems** using a multi-agent AI architecture. The system analyzes problem statements, retrieves similar solved problems, generates solution plans, creates code, and iteratively improves it based on test execution feedback.
+## Workflow
 
-### Key Features
-- 🤖 **Multi-Agent Architecture** - 5 specialized agents working together (Retriever, Planner, Verifier, Generator, Improver)
-- 🧪 **Sandboxed Code Execution** - Safe, isolated environment to test generated code with resource limits
-- 🔄 **Iterative Refinement** - Feedback loop automatically improves code until tests pass
-- 📊 **Multiple LLM Support** - OpenAI, Anthropic, Groq, Mistral, Ollama, GitHub Models
-- 📝 **Comprehensive Evaluation** - Batch processing of problems with detailed metrics
+The multi-agent path deliberately separates tasks:
 
----
+1. **Retriever** proposes related problems and an algorithm hint. This is
+   currently an LLM-generated suggestion, not retrieval from a verified
+   Codeforces corpus.
+2. **Planner** derives a concrete algorithm from each suggestion.
+3. **Verifier** checks each plan and assigns a 0–100 confidence score. Plans
+   are tried in score order; the score is a model judgment, not a calibrated
+   probability.
+4. **Generator** turns a plan into a complete Python 3 program.
+5. **Executor** runs the program against supplied tests and reports pass,
+   wrong-answer, runtime-error, timeout, or output-limit results.
+6. **Improver** receives failed cases and revises both the plan and code. The
+   loop stops on a full pass or after the configured improvement budget; the
+   next candidate plan is then attempted.
 
-## 🏗️ Architecture
+These are sequential roles implemented with the same configured model, not
+five concurrently running or independently trained models. The motivation is
+role specialization, intermediate plans that can be inspected, a verification
+signal for selecting plans, and test feedback for refinement. The trade-off is
+more model invocations, latency, and correlated errors; the verifier score is
+not a calibrated probability.
 
-```
-Problem Input
-    ↓
-[Retriever Agent] → Finds similar solved problems & algorithm patterns
-    ↓
-[Plan Generator Agent] → Creates solution strategy
-    ↓
-[Plan Verifier Agent] → Validates plan with confidence score
-    ↓
-[Code Generator Agent] → Writes Python code
-    ↓
-[Sandbox Executor] → Tests code against unit tests
-    ↓
-    Failed? → [Code Improver Agent] → Modify & retry
-    Passed? → Return Solution
-```
+The direct baseline skips the retriever, planner, verifier, and improver. It
+generates code once with the same configured model, then runs the same tests.
+That paired baseline helps test whether the added agents improve solve rate
+enough to justify their extra model calls and latency; multi-agent is not
+assumed to be better.
 
----
+## Setup
 
-## 🚀 Quick Start
+Requires Python 3.11+.
 
-### Prerequisites
-- Python 3.11+
-- API Keys for LLM providers (Anthropic, OpenAI, etc.)
-
-### Installation
-
-1. **Clone the repository**
 ```bash
-git clone https://github.com/Ritvvvik/GENAI-projects.git
-cd GENAI-projects
-```
-
-2. **Create virtual environment**
-```bash
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-```
-
-3. **Install dependencies**
-```bash
+python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-```
-
-4. **Set up environment variables**
-```bash
 cp .env.example .env
-# Edit .env and add your API keys
-nano .env
 ```
 
-5. **Configure settings** (optional)
-Edit `config/config.toml`:
-```toml
-max_iter = 5  # Max improvement iterations
-[llm_generator]
-name = "anthropic:claude-3-5-sonnet-20241022"
-api_key = "sk-ant-..."
-temperature = 0.7
-max_tokens = 4096
-```
+Set your provider key in `.env`, then export the values in the shell before
+starting a command:
 
-### Run Web UI
 ```bash
-python gradio_ui.py
-```
-Then open `http://localhost:7860` in your browser
-
-### Run Batch Evaluation
-```bash
-python evaluator.py
-```
-
----
-
-## 💡 How It Works
-
-### Example: Solving a Problem
-
-**Input:**
-```json
-{
-  "description": "Given array of n integers, find two numbers that sum to target",
-  "unit_tests": [
-    {"input": "1 2 3 4\n6", "output": "1 3"},
-    {"input": "1 2 3\n5", "output": "1 4"}
-  ]
-}
-```
-
-**Process:**
-1. **Retriever** finds similar "Two Sum" problems and suggests "Hash Map" algorithm
-2. **Planner** creates step-by-step strategy
-3. **Verifier** scores confidence (e.g., 0.92)
-4. **Generator** writes Python code
-5. **Executor** tests against unit tests
-6. If tests fail, **Improver** refines code + tries again
-7. Returns final working solution
-
----
-
-## 📊 Metrics & Evaluation
-
-The system tracks:
-
-| Metric | Description |
-|--------|-------------|
-| **PASSED** | Code correct & all tests pass |
-| **WRONG_ANSWER** | Code runs but output incorrect |
-| **TIME_LIMIT_EXCEEDED** | Takes >2 seconds |
-| **RUNTIME_ERROR** | Code crashes |
-| **COMPILATION_ERROR** | Syntax/import error |
-| **MEMORY_LIMIT_EXCEEDED** | Exceeds memory |
-
-**Success Rate** = (Problems Solved / Total Problems) × 100%
-
----
-
-## 🔧 Configuration
-
-### Supported LLM Models
-
-```python
-# Anthropic Claude
-"anthropic:claude-3-5-sonnet-20241022"
-
-# OpenAI GPT
-"openai:gpt-4"
-"openai:gpt-4-turbo"
-
-# Groq (Fast inference)
-"groq:mixtral-8x7b-32768"
-
-# Local Ollama
-"ollama:mistral"
-
-# Mistral
-"mistral:mistral-large"
-
-# Google Gemini
-"google-gla:gemini-1.5-pro"
-```
-
-### Configuration File (config/config.toml)
-
-```toml
-max_iter = 5  # Maximum improvement iterations
-
-[llm_generator]
-name = "anthropic:claude-3-5-sonnet-20241022"
-api_key = "your-api-key"
-base_url = ""  # Optional, for custom endpoints
-temperature = 0.7
-max_tokens = 4096
-
-[logfire]
-token = "your-logfire-token"
-
-[file_paths]
-src_dir = "./data"
-eval_file = "problems.jsonl"
-results_file = "results/output.jsonl"
-```
-
----
-
-## 📁 Project Structure
-
-```
-GENAI-projects/
-├── agents/                    # AI agents
-│   ├── retriever_agent.py     # Finds similar problems
-│   ├── plan_generator_agent.py # Creates solution plans
-│   ├── plan_verifier_agent.py  # Validates plans
-│   ├── code_generator_agent.py # Generates code
-│   └── code_improver_agent.py  # Improves failed code
-├── code_engine/
-│   └── code_executor.py       # Sandboxed code execution
-├── llm/
-│   ├── llm.py                 # LLM provider abstraction
-│   └── prompt_engine.py       # Prompt templates
-├── config/
-│   ├── config.toml            # Configuration file
-│   └── config_reader.py       # Config parser
-├── utils/
-│   ├── problem.py             # Problem data structure
-│   ├── parser.py              # Response parsing
-│   └── jsonl.py               # JSONL utilities
-├── code_contest_solver.py     # Main orchestrator
-├── evaluator.py               # Batch evaluation
-├── gradio_ui.py               # Web UI
-├── Dockerfile                 # Container setup
-├── requirements.txt           # Python dependencies
-└── README.md                  # This file
-```
-
----
-
-## 🔌 Key Components
-
-### 1. Code Executor (Sandbox)
-```python
-executor = CodeExecutor()
-result = executor.evaluateWithFeedback(
-    src_uid="problem_123",
-    unittests=[{"input": "...", "output": "..."}],
-    code="print('hello')"
-)
-```
-
-**Features:**
-- Isolated process execution using multiprocessing
-- 2-second timeout protection
-- Stderr/stdout capture
-- Return code validation
-
-### 2. Agent Orchestration
-```python
-solver = CodeContestSolverMapCoder()
-is_solved, plan, code = await solver.generate(problem)
-```
-
-**Flow:**
-1. Retrieve similar problems
-2. Generate & verify plans (sorted by confidence)
-3. Generate code from best plan
-4. Execute & collect feedback
-5. Improve iteratively or return solution
-
-### 3. LLM Integration
-```python
-from llm.llm import build_model
-
-model = build_model(
-    model_name="anthropic:claude-3-5-sonnet-20241022",
-    api_key="sk-ant-...",
-    temperature=0.7,
-    max_tokens=4096
-)
-```
-
----
-
-## 🚀 Deployment
-
-### Option 1: Hugging Face Spaces (Recommended)
-1. Go to [huggingface.co/spaces](https://huggingface.co/spaces)
-2. Create new Space with Docker SDK
-3. Connect this GitHub repo
-4. Add secrets: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `LOGFIRE_TOKEN`
-5. Deploy!
-
-### Option 2: Docker Locally
-```bash
-docker build -t codeforces-solver .
-docker run -p 7860:7860 \
-  -e ANTHROPIC_API_KEY="sk-ant-..." \
-  -e OPENAI_API_KEY="sk-..." \
-  codeforces-solver
-```
-
-### Option 3: Local Development
-```bash
+set -a
+source .env
+set +a
 python gradio_ui.py
 ```
 
----
+The default model is `openai:gpt-4o-mini`. The model factory supports
+`openai:<model>`, `anthropic:<model>`, `ollama:<model>`,
+`github:<model>`, `groq:<model>`, and `mistral:<model>`. Set the provider key
+(`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`, `GROQ_API_KEY`, or
+`MISTRAL_API_KEY`); OpenAI-compatible endpoints can be overridden with
+`GENAI_BASE_URL`. Ollama defaults to `http://localhost:11434/v1`.
 
-## 📈 Performance & Results
+Optional environment settings include `GENAI_MAX_ITER`, `GENAI_TEMPERATURE`,
+`GENAI_MAX_TOKENS`, `GENAI_BASE_URL`, `GENAI_DATA_DIR`, and `LOGFIRE_TOKEN`.
+Equivalent non-secret defaults can be set in `config/config.toml`.
 
-**Metrics tracked:**
-- ✅ Success rate (% of problems solved)
-- ⏱️ Average execution time
-- 🔄 Average iterations to solve
-- 📊 Error distribution by type
+## Run an evaluation
 
-**Example Results (from evaluation):**
-```
-Total Problems: 100
-Solved: 85 (85%)
-Failed:
-  - Wrong Answer: 10
-  - Runtime Error: 3
-  - Timeout: 2
-Average Iterations: 2.3
-```
-
----
-
-## 🔍 Observability
-
-The system uses **Logfire** for detailed execution tracking:
-
-```python
-logfire.instrument_pydantic_ai()  # AI agent tracing
-logfire.instrument_openai()        # LLM call tracing
-```
-
-View logs at [logfire.io](https://logfire.io)
-
----
-
-## 🛠️ Development
-
-### Adding a New Agent
-
-1. Create `agents/new_agent.py`:
-```python
-from pydantic_ai import Agent
-
-new_agent = Agent(
-    "anthropic",
-    name="NewAgent",
-    system_prompt="You are a specialized agent..."
-)
-```
-
-2. Add to `code_contest_solver.py`
-3. Integrate into the orchestration flow
-
-### Running Tests
-```bash
-# Add your test suite
-pytest tests/
-```
-
----
-
-## 📝 Environment Variables
+The included `data/smoke_problems.jsonl` is a small integration dataset to check
+that the pipeline runs. It is **not** a representative research benchmark.
+Run a paired comparison using your configured model:
 
 ```bash
-# Required
-ANTHROPIC_API_KEY=sk-ant-...
-OPENAI_API_KEY=sk-...
-
-# Optional
-LOGFIRE_TOKEN=...
-GITHUB_TOKEN=...
-GROQ_API_KEY=...
-MISTRAL_API_KEY=...
+python evaluator.py \
+  --input data/smoke_problems.jsonl \
+  --mode compare \
+  --output results/smoke-comparison.json
 ```
 
----
+Modes are `multiagent`, `direct`, and `compare`. The JSON report records the
+model name, per-problem outcomes, final test pass rate, solve rate, duration,
+code attempts, improvement calls, and agent-role invocation counts (not
+provider HTTP retries, token counts, or cost). It contains no API key. Use your
+own held-out JSONL dataset for meaningful research metrics;
+each row should include `src_uid`, problem description/specifications, and
+`unit_tests` as a list of objects with `input` and `output`. The evaluator also
+accepts the legacy `hidden_unit_tests` JSON-string field.
 
-## 🤝 Contributing
+For a defensible comparison, keep the model/version, dataset, test cases,
+temperature, and iteration budget fixed; run multiple trials if generation is
+stochastic; report sample size and uncertainty alongside solve rate. The
+current report does not measure token usage or API cost, so agent-call counts
+and wall time should not be presented as cost estimates.
 
-Feel free to:
-- Report issues
-- Suggest improvements
-- Submit pull requests
+## Run tests and UI
 
----
+```bash
+python -m unittest discover -s tests -v
+python gradio_ui.py
+```
 
-## 📚 References
+The UI asks for a JSON problem description and JSON unit tests. The Python
+executor applies a timeout and POSIX resource limits, but it is **not a hardened
+security sandbox**: generated programs may still access the host's network and
+files. Do not expose it as a public service or run code from untrusted users
+without stronger OS/container isolation and authentication.
 
-- [Pydantic AI Documentation](https://docs.pydantic.dev/latest/concepts/ai_models/)
-- [Anthropic Claude API](https://docs.anthropic.com)
-- [Gradio Documentation](https://www.gradio.app)
-- [Codeforces API](https://codeforces.com/apiHelp)
+## Project layout
 
----
-
-## 📄 License
-
-MIT License - See LICENSE file for details
-
----
-
-## 👤 Author
-
-**Ritvik K** (Ritvvvik)
-- GitHub: [@Ritvvvik](https://github.com/Ritvvvik)
-- Project: [GENAI-projects](https://github.com/Ritvvvik/GENAI-projects)
-
----
-
-## 🎯 Future Roadmap
-
-- [ ] MCP Server integration for tool standardization
-- [ ] Support for multiple programming languages (C++, Java, Go)
-- [ ] Problem difficulty classification
-- [ ] Solution explanation generation
-- [ ] Performance benchmarking dashboard
-- [ ] Integration with real Codeforces API
-- [ ] Distributed evaluation system
-
----
-
-**Made with ❤️ for competitive programming enthusiasts**
+```text
+agents/                  Agent definitions and prompts
+code_engine/             Test execution and structured feedback
+config/                  Environment-aware configuration
+data/                    Small, original smoke-test problems
+llm/                     Model factory and prompt construction
+tests/                   Offline unit and integration tests
+code_contest_solver.py   Multi-agent orchestration and direct baseline
+evaluator.py             JSONL benchmark runner and metric report
+gradio_ui.py             Local interactive interface
+```

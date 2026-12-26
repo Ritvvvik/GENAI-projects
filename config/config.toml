@@ -1,0 +1,16 @@
+max_iter = 3
+
+[llm_generator]
+name = "openai:gpt-4o-mini"
+api_key = ""
+base_url = ""
+temperature = 0.2
+max_tokens = 4096
+
+[logfire]
+token = ""
+
+[file_paths]
+src_dir = "data"
+eval_file = "smoke_problems.jsonl"
+results_file = "results/evaluation.json"
